@@ -1015,7 +1015,7 @@ function cetData() {
 function cetTable(D, print) {
   const today = todayIso();
   const head = Array.from({ length: D.n }, (_, i) => { const iso = `${D.ym}-${p2(i + 1)}`, h = D.hol[iso], wd = wdOf(iso);
-    return `<th scope="col" class="pd${h && h.pay2x ? ' hol2' : h ? ' hol' : ''}${wd >= 5 ? ' we' : ''}${iso === today && !print ? ' today' : ''}" title="${h ? esc(h.name) : ''}"><span>${i + 1}</span><small>${h ? (h.pay2x ? '2×' : 'Tatil') : DN[wd].slice(0, 2)}</small>${print ? '' : `<button class="cetfill${D.dayEmpty[i] ? '' : ' done'}" data-vx="cetFill" data-a="${iso}" aria-label="${i + 1} ${MN[+D.ym.slice(5, 7) - 1]}: boş olanlara Geldi yaz" title="Boş olanlara Geldi yaz">${D.dayEmpty[i] ? 'Doldur' : '✓'}</button>`}</th>`; }).join('');
+    return `<th scope="col" class="pd${h && h.pay2x ? ' hol2' : h ? ' hol' : ''}${wd >= 5 ? ' we' : ''}${iso === today && !print ? ' today' : ''}" title="${h ? esc(h.name) : ''}"><span>${i + 1}</span><small>${h ? (h.pay2x ? '2×' : 'Tatil') : DN[wd].slice(0, 2)}</small>${print || iso > today ? '' : `<button class="cetfill${D.dayEmpty[i] ? '' : ' done'}" data-vx="cetFill" data-a="${iso}" aria-label="${i + 1} ${MN[+D.ym.slice(5, 7) - 1]}: giriş yapanlara Geldi, yapmayanlara Haftalık izin yaz" title="Giriş yapan Geldi, yapmayan Haftalık izin">${D.dayEmpty[i] ? 'Doldur' : '✓'}</button>`}</th>`; }).join('');
   const cell = (r, x) => { const c = CS[x.st], lab = `${r.p.full_name}, ${x.iso}: ${c ? c[1] : 'boş'}`;
     const inner = c ? `<span class="pc ${c[2]}">${c[0]}</span>` : print ? '' : '<span class="pc cetempty"></span>';
     return `<td class="pd">${print ? inner : `<button class="cetc${V.cetEdit && V.cetEdit.uid === r.p.id && V.cetEdit.iso === x.iso ? ' sel' : ''}" data-vx="cetCell" data-a="${r.p.id}" data-b="${x.iso}" aria-label="${esc(lab)}">${inner}</button>`}</td>`; };
@@ -1028,7 +1028,7 @@ function cetTable(D, print) {
 const cetLegend = () => CSK.map((k) => `<span class="row" style="gap:6px"><span class="pc ${CS[k][2]}">${CS[k][0]}</span>${CS[k][1]}</span>`).join('');
 function cetHtml() {
   const top = `<div class="card row between" style="flex-wrap:wrap;gap:12px">
-      <div class="col" style="gap:2px"><h2 class="h2">Puantaj cetveli · ${MN[+V.month.slice(5, 7) - 1]} ${V.month.slice(0, 4)}${selGroup() ? ' · ' + esc(selGroup().name) : ''}</h2><span class="small muted">Her günün üstündeki “Doldur” o günün boş hücrelerine <b>Geldi</b> yazar. Sonra hücreye dokunup haftalık izin, izinli, raporlu ya da gelmedi seç. Bu sayfayı sadece yöneticiler görür.</span></div>
+      <div class="col" style="gap:2px"><h2 class="h2">Puantaj cetveli · ${MN[+V.month.slice(5, 7) - 1]} ${V.month.slice(0, 4)}${selGroup() ? ' · ' + esc(selGroup().name) : ''}</h2><span class="small muted">Her günün üstündeki “Doldur” o gün QR ile giriş yapanlara <b>Geldi</b>, yapmayanlara <b>Haftalık izin</b> yazar. Gerekirse hücreye dokunup izinli, raporlu ya da gelmedi olarak değiştir. Bu sayfayı sadece yöneticiler görür.</span></div>
       <div class="row" style="gap:8px;flex-wrap:wrap"><input class="inp" type="month" value="${V.month}" data-vc="month" aria-label="Ay" style="height:44px;width:auto"><button class="btn" data-vx="cetPdf" ${V.cet && !V.cet.err ? '' : 'disabled'}>PDF görüntüle / indir</button></div>
     </div>`;
   if (!V.cet || V.cet.ym !== V.month) return top + '<p class="muted">Yükleniyor…</p>';
@@ -1329,9 +1329,15 @@ const act = {
   cetSet: async (st) => { const E = V.cetEdit; if (!E) return; V.cetEdit = null; await cetSave([{ uid: E.uid, iso: E.iso, st }]); },
   cetFill: async (iso) => {
     if (!V.cet || V.cet.err) return;
-    const list = cetPeople().filter((p) => !V.cet.m[p.id + '|' + iso]).map((p) => ({ uid: p.id, iso, st: 'geldi' }));
-    if (!list.length) return C.toast(`${dShort(iso)}: herkes zaten işaretli`);
-    if (await cetSave(list)) C.toast(`${dShort(iso)}: ${list.length} kişiye Geldi yazıldı`);
+    if (iso > todayIso()) return C.toast('Gelecek günler doldurulamaz');
+    const empty = cetPeople().filter((p) => !V.cet.m[p.id + '|' + iso]);
+    if (!empty.length) return C.toast(`${dShort(iso)}: herkes zaten işaretli`);
+    // QR ile giriş yapan → Geldi, yapmayan → Haftalık izin
+    const { data, error } = await C.S.sb.rpc('team_report', { p_from: iso, p_to: iso }); if (error) throw error;
+    const came = new Set((data || []).filter((r) => r.day === iso && r.first_in).map((r) => r.user_id));
+    const list = empty.map((p) => ({ uid: p.id, iso, st: came.has(p.id) ? 'geldi' : 'hizin' }));
+    const g = list.filter((x) => x.st === 'geldi').length;
+    if (await cetSave(list)) C.toast(`${dShort(iso)}: ${g} kişi Geldi (giriş yapmış), ${list.length - g} kişi Haftalık izin`);
   },
   cetPdf: () => cetPdf(),
   cmdApply: async () => {

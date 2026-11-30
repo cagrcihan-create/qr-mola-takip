@@ -106,4 +106,4 @@ Yönetici panelinde **Vardiya** sekmesi:
 Çalışan uygulamasında **Vardiyam** sekmesi: bu hafta ve gelecek haftanın yayınlanmış planı, toplam saat, PDF. Ana sayfada “Bugünkü vardiyan” kartı.
 
 ### Puantaj cetveli
-Vardiya → **Puantaj cetveli**: yöneticinin ay boyunca gün gün doldurduğu çizelge. Her günün üstündeki **Doldur** o günün boş hücrelerine *Geldi* yazar; hücreye dokunup Haftalık izin / İzinli / Raporlu / Gelmedi seçilir. PDF önce ekranda görüntülenir, sonra indirilir ya da paylaşılır. Kurulum: `supabase/update_puantaj_cetveli.sql` dosyasını SQL Editor'de bir kez çalıştır.
+Vardiya → **Puantaj cetveli**: yöneticinin ay boyunca gün gün doldurduğu çizelge. Her günün üstündeki **Doldur** o gün QR ile giriş yapanlara *Geldi*, yapmayanlara *Haftalık izin* yazar; hücreye dokunup Haftalık izin / İzinli / Raporlu / Gelmedi seçilir. PDF önce ekranda görüntülenir, sonra indirilir ya da paylaşılır. Kurulum: `supabase/update_puantaj_cetveli.sql` dosyasını SQL Editor'de bir kez çalıştır.
