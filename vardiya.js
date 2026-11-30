@@ -420,20 +420,23 @@ async function adminTab(box) {
     if (!V.loaded) await loadBase();
     if (V._weekLoaded !== V.week) { await loadWeek(V.week); V._weekLoaded = V.week; }
     if (V.sub === 'puan') await loadMonth();
+    if (V.sub === 'cet') await loadCet();
     draw();
   } catch (e) {
-    box.innerHTML = `<div class="err">${esc(C.errMsg(e))}${/shift_|levels|column|relation/i.test(String(e && e.message)) ? '<br><b>Veritabanı güncellemesi yapılmamış olabilir.</b> supabase/update_vardiya.sql dosyasını SQL Editor’de çalıştır.' : ''}</div>`;
+    box.innerHTML = `<div class="err">${esc(C.errMsg(e))}${/puantaj_cetvel/i.test(String(e && e.message)) ? '<br><b>Puantaj cetveli tablosu yok.</b> supabase/update_puantaj_cetveli.sql dosyasını SQL Editor’de bir kez çalıştır.' : /shift_|levels|column|relation/i.test(String(e && e.message)) ? '<br><b>Veritabanı güncellemesi yapılmamış olabilir.</b> supabase/update_vardiya.sql dosyasını SQL Editor’de çalıştır.' : ''}</div>`;
   }
 }
 function draw() {
   const box = document.getElementById('admin-main'); if (!box || C.S.tab !== 'shift') return;
-  const y = window.scrollY;
-  const subs = [['plan', 'Haftalık plan'], ['rules', 'Kurallar'], ['staff', 'Personel kodları'], ['leave', 'İzin · Rapor · Gelmedi'], ['puan', 'Aylık puantaj']];
-  const body = V.sub === 'plan' ? planHtml() : V.sub === 'rules' ? rulesHtml() : V.sub === 'staff' ? staffHtml() : V.sub === 'leave' ? leaveHtml() : puanHtml();
+  const y = window.scrollY, sx = [...box.querySelectorAll('.tbl-wrap')].map((w) => w.scrollLeft);
+  const subs = [['plan', 'Haftalık plan'], ['rules', 'Kurallar'], ['staff', 'Personel kodları'], ['leave', 'İzin · Rapor · Gelmedi'], ['puan', 'Aylık puantaj'], ['cet', 'Puantaj cetveli']];
+  const body = V.sub === 'plan' ? planHtml() : V.sub === 'rules' ? rulesHtml() : V.sub === 'staff' ? staffHtml() : V.sub === 'leave' ? leaveHtml() : V.sub === 'cet' ? cetHtml() : puanHtml();
   box.innerHTML = `<div class="row between" style="flex-wrap:wrap"><div class="col" style="gap:4px"><h1 class="h1">Vardiya</h1><span class="small muted">Kuralları yaz, planı sistem kursun; beğenmezsen değiştir ya da elle düzelt.</span></div></div>
     <nav class="vsub" aria-label="Vardiya bölümleri">${subs.map(([k, t]) => `<button class="${V.sub === k ? 'on' : ''}" data-vx="sub" data-a="${k}" aria-current="${V.sub === k ? 'page' : 'false'}">${t}</button>`).join('')}</nav>
     ${body}`;
   window.scrollTo(0, y);
+  if (V._lastSub === V.sub) box.querySelectorAll('.tbl-wrap').forEach((w, i) => { if (sx[i]) w.scrollLeft = sx[i]; });
+  V._lastSub = V.sub;
 }
 
 // ---- grup seçici (plan ve puantaj)
@@ -982,6 +985,88 @@ function puanHtml() {
     </section>`;
 }
 
+// ---- puantaj cetveli: yöneticinin gün gün elle doldurduğu çizelge
+const CS = { geldi: ['✓', 'Geldi', 'p-ok'], hizin: ['H', 'Haftalık izin', 'p-off'], izinli: ['İ', 'İzinli', 'p-izin'], rapor: ['R', 'Raporlu', 'p-rap'], gelmedi: ['X', 'Gelmedi', 'p-gel'] };
+const CSK = Object.keys(CS);
+async function loadCet() {
+  const S = C.S, ym = V.month, from = ym + '-01', to = monthLast(ym);
+  const { data, error } = await S.sb.from('puantaj_cetvel').select('user_id,day,status').eq('company_id', S.me.company.id).gte('day', from).lte('day', to);
+  if (error) throw error;
+  const m = {}; (data || []).forEach((r) => { m[r.user_id + '|' + r.day] = r.status; });
+  V.cet = { ym, m, err: '' };
+}
+function cetErr(e) { V.cet = { ym: V.month, m: {}, err: C.errMsg(e), missing: /puantaj_cetvel|relation|schema cache/i.test(String(e && (e.message || e))) }; }
+const cetPeople = () => { const grp = selGroup(); return V.staff.filter((p) => p.active && p.tracked !== false && inGroupStaff(p, grp)).sort((a, b) => a.full_name.localeCompare(b.full_name, 'tr')); };
+function cetData() {
+  const ym = V.cet.ym, Y = +ym.slice(0, 4), n = +monthLast(ym).slice(8), hol = holidays(Y), m = V.cet.m;
+  const T = { geldi: 0, bay: 0, hizin: 0, izinli: 0, rapor: 0, gelmedi: 0, bos: 0 };
+  const rows = cetPeople().map((p) => {
+    const t = { geldi: 0, bay: 0, hizin: 0, izinli: 0, rapor: 0, gelmedi: 0, bos: 0 }, cells = [];
+    for (let d = 1; d <= n; d++) {
+      const iso = `${ym}-${p2(d)}`, st = m[p.id + '|' + iso] || '', h = hol[iso];
+      if (st) { t[st]++; T[st]++; if (st === 'geldi' && h && h.pay2x) { t.bay++; T.bay++; } } else { t.bos++; T.bos++; }
+      cells.push({ iso, st });
+    }
+    return { p, cells, t };
+  });
+  const dayEmpty = Array.from({ length: n }, (_, i) => rows.filter((r) => !r.cells[i].st).length);
+  return { rows, T, n, hol, Y, ym, dayEmpty };
+}
+function cetTable(D, print) {
+  const today = todayIso();
+  const head = Array.from({ length: D.n }, (_, i) => { const iso = `${D.ym}-${p2(i + 1)}`, h = D.hol[iso], wd = wdOf(iso);
+    return `<th scope="col" class="pd${h && h.pay2x ? ' hol2' : h ? ' hol' : ''}${wd >= 5 ? ' we' : ''}${iso === today && !print ? ' today' : ''}" title="${h ? esc(h.name) : ''}"><span>${i + 1}</span><small>${h ? (h.pay2x ? '2×' : 'Tatil') : DN[wd].slice(0, 2)}</small>${print ? '' : `<button class="cetfill${D.dayEmpty[i] ? '' : ' done'}" data-vx="cetFill" data-a="${iso}" aria-label="${i + 1} ${MN[+D.ym.slice(5, 7) - 1]}: boş olanlara Geldi yaz" title="Boş olanlara Geldi yaz">${D.dayEmpty[i] ? 'Doldur' : '✓'}</button>`}</th>`; }).join('');
+  const cell = (r, x) => { const c = CS[x.st], lab = `${r.p.full_name}, ${x.iso}: ${c ? c[1] : 'boş'}`;
+    const inner = c ? `<span class="pc ${c[2]}">${c[0]}</span>` : print ? '' : '<span class="pc cetempty"></span>';
+    return `<td class="pd">${print ? inner : `<button class="cetc${V.cetEdit && V.cetEdit.uid === r.p.id && V.cetEdit.iso === x.iso ? ' sel' : ''}" data-vx="cetCell" data-a="${r.p.id}" data-b="${x.iso}" aria-label="${esc(lab)}">${inner}</button>`}</td>`; };
+  return `<table class="tbl vpuan vcet${print ? ' print' : ''}"><thead><tr><th scope="col" class="pn">Çalışan</th>${head}<th scope="col" class="pt" style="color:var(--green)">Geldi</th><th scope="col" class="pt hol2">Bayram 2×</th><th scope="col" class="pt">H. izin</th><th scope="col" class="pt" style="color:#075985">İzinli</th><th scope="col" class="pt" style="color:#6B21A8">Rapor</th><th scope="col" class="pt" style="color:var(--red)">Gelmedi</th>${print ? '' : '<th scope="col" class="pt muted">Boş</th>'}</tr></thead>
+    <tbody>${D.rows.map((r) => `<tr><th scope="row" class="pn">${esc(r.p.full_name)}</th>${r.cells.map((x) => cell(r, x)).join('')}
+      <td class="pt"><b>${r.t.geldi}</b></td><td class="pt hol2"><b>${r.t.bay || '—'}</b></td><td class="pt">${r.t.hizin || '—'}</td><td class="pt">${r.t.izinli || '—'}</td><td class="pt">${r.t.rapor || '—'}</td><td class="pt" style="color:var(--red)"><b>${r.t.gelmedi || '—'}</b></td>${print ? '' : `<td class="pt muted">${r.t.bos || '—'}</td>`}</tr>`).join('') || `<tr><td colspan="${D.n + 8}" class="muted" style="padding:20px">Çalışan yok.</td></tr>`}
+      <tr class="vsum"><th scope="row" class="pn">Toplam</th><td colspan="${D.n}"></td><td class="pt"><b>${D.T.geldi}</b></td><td class="pt hol2"><b>${D.T.bay}</b></td><td class="pt"><b>${D.T.hizin}</b></td><td class="pt"><b>${D.T.izinli}</b></td><td class="pt"><b>${D.T.rapor}</b></td><td class="pt" style="color:var(--red)"><b>${D.T.gelmedi}</b></td>${print ? '' : `<td class="pt muted"><b>${D.T.bos}</b></td>`}</tr>
+    </tbody></table>`;
+}
+const cetLegend = () => CSK.map((k) => `<span class="row" style="gap:6px"><span class="pc ${CS[k][2]}">${CS[k][0]}</span>${CS[k][1]}</span>`).join('');
+function cetHtml() {
+  const top = `<div class="card row between" style="flex-wrap:wrap;gap:12px">
+      <div class="col" style="gap:2px"><h2 class="h2">Puantaj cetveli · ${MN[+V.month.slice(5, 7) - 1]} ${V.month.slice(0, 4)}${selGroup() ? ' · ' + esc(selGroup().name) : ''}</h2><span class="small muted">Her günün üstündeki “Doldur” o günün boş hücrelerine <b>Geldi</b> yazar. Sonra hücreye dokunup haftalık izin, izinli, raporlu ya da gelmedi seç. Bu sayfayı sadece yöneticiler görür.</span></div>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><input class="inp" type="month" value="${V.month}" data-vc="month" aria-label="Ay" style="height:44px;width:auto"><button class="btn" data-vx="cetPdf" ${V.cet && !V.cet.err ? '' : 'disabled'}>PDF görüntüle / indir</button></div>
+    </div>`;
+  if (!V.cet || V.cet.ym !== V.month) return top + '<p class="muted">Yükleniyor…</p>';
+  if (V.cet.err) return top + `<div class="err">${V.cet.missing ? '<b>Puantaj cetveli için veritabanı güncellemesi gerekiyor.</b> Supabase → SQL Editor’de <b>supabase/update_puantaj_cetveli.sql</b> dosyasını bir kez çalıştır, sonra sayfayı yenile.' : esc(V.cet.err)}</div>`;
+  const D = cetData(), E = V.cetEdit, ep = E && V.staff.find((p) => p.id === E.uid), cur = E ? V.cet.m[E.uid + '|' + E.iso] || '' : '';
+  return top + grpChips() + `
+    <div class="tiles">${[['geldi', 'Geldi', D.T.geldi], ['hizin', 'Haftalık izin', D.T.hizin], ['izinli', 'İzinli', D.T.izinli], ['rapor', 'Raporlu', D.T.rapor], ['gelmedi', 'Gelmedi', D.T.gelmedi]].map(([c, l, v]) => `<div class="tile" style="cursor:default"><span class="l"><span class="pc ${CS[c][2]}">${CS[c][0]}</span>${l}</span><span class="n num">${v}</span><span class="xs muted">gün, tüm çalışanlar</span></div>`).join('')}</div>
+    <section class="card" style="padding:0"><div class="tbl-wrap">${cetTable(D)}</div>
+      <div class="row xs" style="flex-wrap:wrap;gap:12px;padding:12px 16px;border-top:1px solid var(--soft)">${cetLegend()}<span class="row" style="gap:6px"><span class="pc cetempty"></span>Boş</span></div></section>
+    ${E && ep ? `<div class="cetpick" role="dialog" aria-label="Durum seç"><div class="row between" style="gap:8px"><div class="col" style="gap:0"><b>${esc(ep.full_name)}</b><span class="small muted">${dShort(E.iso)} ${DF[wdOf(E.iso)]}${D.hol[E.iso] ? ' · ' + esc(D.hol[E.iso].name) : ''}</span></div><button class="btn sm ghost" data-vx="cetClose" aria-label="Kapat">✕</button></div>
+      <div class="cetopts">${CSK.map((k) => `<button class="${cur === k ? 'on' : ''}" data-vx="cetSet" data-a="${k}" aria-pressed="${cur === k}"><span class="pc ${CS[k][2]}">${CS[k][0]}</span>${CS[k][1]}</button>`).join('')}<button data-vx="cetSet" data-a="" ${cur ? '' : 'disabled'}><span class="pc cetempty"></span>Temizle</button></div></div>` : ''}`;
+}
+async function cetSave(list) { // list: [{uid, iso, st}] — st '' ise sil
+  const S = C.S, prev = list.map((x) => [x.uid + '|' + x.iso, V.cet.m[x.uid + '|' + x.iso]]);
+  list.forEach((x) => { if (x.st) V.cet.m[x.uid + '|' + x.iso] = x.st; else delete V.cet.m[x.uid + '|' + x.iso]; });
+  draw();
+  try {
+    const up = list.filter((x) => x.st).map((x) => ({ company_id: S.me.company.id, user_id: x.uid, day: x.iso, status: x.st, updated_at: new Date().toISOString() }));
+    if (up.length) { const { error } = await S.sb.from('puantaj_cetvel').upsert(up, { onConflict: 'user_id,day' }); if (error) throw error; }
+    for (const x of list.filter((y) => !y.st)) { const { error } = await S.sb.from('puantaj_cetvel').delete().eq('user_id', x.uid).eq('day', x.iso); if (error) throw error; }
+    return true;
+  } catch (e) {
+    prev.forEach(([k, v]) => { if (v) V.cet.m[k] = v; else delete V.cet.m[k]; });
+    C.toast('Kaydedilemedi: ' + C.errMsg(e)); draw(); return false;
+  }
+}
+function cetPdf() {
+  if (!V.cet || V.cet.err) return;
+  const D = cetData(), M = +D.ym.slice(5, 7), hm = Object.values(D.hol).filter((h) => h.iso.startsWith(D.ym));
+  const legend = `<p class="xs" style="margin:0 0 8px">${CSK.map((k) => `<b>${CS[k][0]}</b> ${CS[k][1]}`).join(' · ')}${hm.length ? ' — Resmi tatil: ' + hm.map((h) => dShort(h.iso) + ' ' + esc(h.name) + (h.pay2x ? ' (2×)' : '')).join(', ') : ''}</p>`;
+  const groups = shownGroups().map((gg) => ({ name: gg.name, rows: D.rows.filter((r) => homeGroup(r.p) === gg) }));
+  if (!selGroup()) { const rest = D.rows.filter((r) => !homeGroup(r.p)); if (rest.length) groups.push({ name: 'Grubu olmayanlar', rows: rest }); }
+  const sum = (rows) => { const T = { geldi: 0, bay: 0, hizin: 0, izinli: 0, rapor: 0, gelmedi: 0, bos: 0 }; rows.forEach((r) => Object.keys(T).forEach((k) => { T[k] += r.t[k] || 0; })); return T; };
+  const pages = groups.filter((x) => x.rows.length).map((x) => ({ sub: `${x.name} · ${x.rows.length} kişi`, html: legend + cetTable(Object.assign({}, D, { rows: x.rows, T: sum(x.rows) }), true) }));
+  if (!pages.length) return C.toast('PDF için çalışan yok');
+  openPrint(`Puantaj Cetveli · ${MN[M - 1]} ${D.Y}`, pages, true, `puantaj-cetveli-${D.ym}`);
+}
+
 // ------------------------------------------------------------------ PDF: önizleme, indir, paylaş
 const PDF_LIBS = ['https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js', 'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js'];
 const loadJs = (src) => new Promise((res, rej) => {
@@ -1171,7 +1256,7 @@ function empPdf(ws) {
 
 // ------------------------------------------------------------------ olaylar
 const act = {
-  sub: async (a) => { V.sub = a; V.edit = null; if (a === 'puan') { draw(); try { await loadMonth(); } catch (e) { C.toast(C.errMsg(e)); } } if (a === 'plan' && V._weekLoaded !== V.week) { await loadWeek(V.week); V._weekLoaded = V.week; } draw(); },
+  sub: async (a) => { V.sub = a; V.edit = null; V.cetEdit = null; if (a === 'cet') { draw(); try { await loadCet(); } catch (e) { cetErr(e); } } if (a === 'puan') { draw(); try { await loadMonth(); } catch (e) { C.toast(C.errMsg(e)); } } if (a === 'plan' && V._weekLoaded !== V.week) { await loadWeek(V.week); V._weekLoaded = V.week; } draw(); },
   week: async (a) => { clearTimeout(V.saveT); if (V.saveT) await savePlan(); V.saveT = null; await loadWeek(addD(V.week, +a)); V._weekLoaded = V.week; V.editHours = false; draw(); },
   cell: (a) => { V.edit = V.edit === a ? null : a; V.adjDraft = { kind: 'eksik', hours: '2', note: '' }; draw(); if (V.edit) document.querySelector('[aria-label="Hücre düzenleme"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); },
   closeEdit: () => { V.edit = null; draw(); },
@@ -1239,6 +1324,16 @@ const act = {
   ruleEditCancel: () => { V.editRule = null; draw(); },
   ruleNewGeneral: () => { V.editRule = null; const has = (t) => cfg().rules.some((r) => r.type === t); const t = ['nooff', 'consecoff', 'clopen', 'pair', 'fair'].find((x) => !has(x)) || 'maxdays'; V.draft = Object.assign({}, V.draft, { type: t, n: 5, pdays: t === 'nooff' ? [6] : V.draft.pdays }); draw(); document.getElementById('v-rulebuilder')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); },
   cmdClear: () => { V.cmd = null; draw(); },
+  cetCell: (uid, iso) => { V.cetEdit = V.cetEdit && V.cetEdit.uid === uid && V.cetEdit.iso === iso ? null : { uid, iso }; draw(); },
+  cetClose: () => { V.cetEdit = null; draw(); },
+  cetSet: async (st) => { const E = V.cetEdit; if (!E) return; V.cetEdit = null; await cetSave([{ uid: E.uid, iso: E.iso, st }]); },
+  cetFill: async (iso) => {
+    if (!V.cet || V.cet.err) return;
+    const list = cetPeople().filter((p) => !V.cet.m[p.id + '|' + iso]).map((p) => ({ uid: p.id, iso, st: 'geldi' }));
+    if (!list.length) return C.toast(`${dShort(iso)}: herkes zaten işaretli`);
+    if (await cetSave(list)) C.toast(`${dShort(iso)}: ${list.length} kişiye Geldi yazıldı`);
+  },
+  cetPdf: () => cetPdf(),
   cmdApply: async () => {
     const C0 = V.cmd; if (!C0) return;
     let planCh = 0, ruleCh = 0;
@@ -1355,7 +1450,7 @@ const change = {
   fixed: (el) => saveProfile(el.dataset.a, { fixed_slot: el.value || null }),
   calPid: (el) => { V.cal.pid = el.value; V.cal.sel = []; draw(); },
   calNote: (el) => { V.cal.note = el.value; },
-  month: async (el) => { if (!/^\d{4}-\d{2}$/.test(el.value)) return; V.month = el.value; V.puan = null; draw(); try { await loadMonth(); } catch (e) { C.toast(C.errMsg(e)); } draw(); }
+  month: async (el) => { if (!/^\d{4}-\d{2}$/.test(el.value)) return; V.month = el.value; V.puan = null; V.cet = null; V.cetEdit = null; draw(); try { await (V.sub === 'cet' ? loadCet() : loadMonth()); } catch (e) { V.sub === 'cet' ? cetErr(e) : C.toast(C.errMsg(e)); } draw(); }
 };
 const submit = {
   cmd: (f) => {

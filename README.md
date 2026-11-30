@@ -104,3 +104,6 @@ Yönetici panelinde **Vardiya** sekmesi:
 **Yaz, sistem yapsın** (Haftalık plan’ın üstünde): “Batuhan’ı çarşamba 12.00’ye al”, “Sude’nin iznini bir gün sonraya kaydır”, “Ahmet cuma izinli”, “Elif ile Mert perşembe değişsin”, “Ayşe her pazartesi izinli”, “Herkesin izni art arda olsun”. Önce ne anlaşıldığı gösterilir, “Uygula” ile plana işlenir. Bu bir yapay zekâ değil; isim, gün, saat, dilim ve “izin / kaydır / değiş” gibi kelimeleri tanır.
 
 Çalışan uygulamasında **Vardiyam** sekmesi: bu hafta ve gelecek haftanın yayınlanmış planı, toplam saat, PDF. Ana sayfada “Bugünkü vardiyan” kartı.
+
+### Puantaj cetveli
+Vardiya → **Puantaj cetveli**: yöneticinin ay boyunca gün gün doldurduğu çizelge. Her günün üstündeki **Doldur** o günün boş hücrelerine *Geldi* yazar; hücreye dokunup Haftalık izin / İzinli / Raporlu / Gelmedi seçilir. PDF önce ekranda görüntülenir, sonra indirilir ya da paylaşılır. Kurulum: `supabase/update_puantaj_cetveli.sql` dosyasını SQL Editor'de bir kez çalıştır.

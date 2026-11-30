@@ -281,3 +281,21 @@ body.vdragging{cursor:grabbing}
 .vsheet.land .vpage{min-width:980px}
 #vprint .vsheet.land{overflow-x:auto}
 @media print{ .vsheet.land .vpage{min-width:0} }
+/* puantaj cetveli */
+table.vcet{min-width:1500px}
+.vcet th.pd,.vcet td.pd{min-width:38px}
+.vcet th.today{box-shadow:inset 0 -3px 0 var(--ink)}
+.cetfill{display:block;margin:4px auto 0;padding:3px 2px;min-width:34px;min-height:26px;border:1px solid var(--line);border-radius:6px;background:#fff;font-size:10px;font-weight:700;color:var(--ink);cursor:pointer}
+.cetfill:hover{background:var(--bg)}.cetfill.done{color:var(--green);border-color:transparent;background:transparent}
+.cetc{display:flex;align-items:center;justify-content:center;width:100%;min-height:36px;border:0;background:transparent;padding:0;cursor:pointer;border-radius:8px}
+.cetc:hover{background:var(--bg)}.cetc.sel{outline:2px solid var(--ink);outline-offset:-2px}
+.pc.cetempty{background:#fff;border:1px dashed #D5D8DF}
+.cetpick{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:min(560px,calc(100vw - 24px));background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:0 12px 40px rgba(16,24,40,.22);padding:14px 16px;z-index:60;display:flex;flex-direction:column;gap:10px}
+.cetopts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.cetopts button{display:flex;align-items:center;gap:8px;min-height:48px;padding:6px 10px;border:1px solid var(--line);border-radius:12px;background:#fff;font-weight:600;font-size:14px;cursor:pointer;color:var(--ink)}
+.cetopts button.on{border:2px solid var(--ink);background:var(--bg)}.cetopts button:disabled{opacity:.4;cursor:default}
+@media (max-width:520px){.cetopts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.vsheet table.vcet{min-width:0}.vsheet .vcet th.pd,.vsheet .vcet td.pd{min-width:0}
+.vcet .pn{position:sticky;left:0;z-index:2;background:#fff;box-shadow:1px 0 0 var(--line)}
+.vcet tr.vsum .pn{background:inherit}
+.vsheet .vcet .pn{position:static;box-shadow:none}
