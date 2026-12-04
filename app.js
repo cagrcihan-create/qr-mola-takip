@@ -502,7 +502,7 @@ async function handleToken(text) {
   const st = S.me.status;
   if (st === 'break') return doScan(token, 'break_end');
   if (st !== 'working') return doScan(token, 'in');
-  S.view = 'choose'; S.chooseToken = token;
+  S.view = 'choose'; S.chooseToken = token; S.chooseAt = Date.now();
   const L = live();
   app.innerHTML = `<div class="phone" style="justify-content:flex-end">
     <div class="col grow" style="justify-content:center;align-items:center;text-align:center;gap:12px">
@@ -512,8 +512,28 @@ async function handleToken(text) {
     <button class="btn big" data-act="doScan" data-v="break_start" style="justify-content:space-between"><span>Molaya çık</span><span class="small" style="font-weight:500;color:#C9CDD6">${L.left > 0 ? fmtMS(L.left) + ' hakkın var' : 'hakkın doldu'}</span></button>
     <button class="btn big ghost" data-act="doScan" data-v="out">Çıkış yap (gün bitti)</button>
     <button class="btn ghost" data-act="empView" data-v="home">Vazgeç</button>
+    <p class="small muted" style="text-align:center;margin:0" aria-live="polite">Seçim için <b id="chooseLeft">${CHOOSE_SEC}</b> sn</p>
   </div>`;
+  chooseTimer();
 }
+// QR okutulduktan sonra seçim ekranı kısa süre açık kalır; süre dolunca tekrar okutmak gerekir
+const CHOOSE_SEC = 15;
+function chooseExpire(msg) {
+  clearInterval(S.chooseTick); S.chooseTick = null;
+  if (S.view !== 'choose') return;
+  S.chooseToken = null; S.chooseAt = 0; S.view = 'home'; renderEmployee();
+  toast(msg || 'Süre doldu. Molaya çıkarken QR’ı okutup hemen seç.');
+}
+function chooseTimer() {
+  clearInterval(S.chooseTick);
+  S.chooseTick = setInterval(() => {
+    const left = CHOOSE_SEC - Math.floor((Date.now() - S.chooseAt) / 1000), el = document.getElementById('chooseLeft');
+    if (S.view !== 'choose') { clearInterval(S.chooseTick); S.chooseTick = null; return; }
+    if (left <= 0) return chooseExpire();
+    if (el) el.textContent = left;
+  }, 500);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && S.view === 'choose') chooseExpire('Uygulamadan çıktığın için seçim iptal edildi. Tekrar okut.'); });
 async function doScan(token, action) {
   const before = S.me ? live() : null;
   app.innerHTML = '<div class="phone" style="justify-content:center;align-items:center"><p class="muted">Kaydediliyor…</p></div>';
@@ -963,7 +983,7 @@ const actions = {
   empView: (b) => { S.view = b.dataset.v; S.result = null; renderEmployee(); },
   openScan: () => { S.view = 'scan'; renderEmployee(); },
   closeScan: async () => { await stopScanner(); S.view = 'home'; renderEmployee(); },
-  doScan: (b) => doScan(S.chooseToken, b.dataset.v),
+  doScan: (b) => { if (S.view !== 'choose' || !S.chooseToken || Date.now() - S.chooseAt > CHOOSE_SEC * 1000) return chooseExpire(); clearInterval(S.chooseTick); S.chooseTick = null; S.view = 'saving'; doScan(S.chooseToken, b.dataset.v); },
   askNotif: async () => { try { await Notification.requestPermission(); } catch (_) {} render(); },
   toAdmin: () => { S.asEmployee = false; S.view = 'home'; render(); },
   toEmployee: () => { S.asEmployee = true; S.view = 'home'; refreshMe().then(render); },
